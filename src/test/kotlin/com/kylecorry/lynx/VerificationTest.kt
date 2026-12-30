@@ -130,4 +130,14 @@ class VerificationTest {
         assertSame(cause, error.cause)
         assertTrue(error.message!!.contains("0 -> 1 -> 2"))
     }
+
+    @Test
+    fun checksEveryPair() {
+        val seen = mutableListOf<Pair<Int, Char>>()
+        verifyForAll(1..2, 'a'..'b') { a, b -> seen.add(a to b) }
+        assertEquals(listOf(1 to 'a', 1 to 'b', 2 to 'a', 2 to 'b'), seen)
+        val error = assertThrows<AssertionError> { verifyForAll(1..2, 1..2) { a, b -> a + b < 4 } }
+        assertTrue(error.message!!.contains("input=(2, 2)"))
+        assertThrows<IllegalArgumentException> { verifyForAll(1..2, emptyList<Int>()) { _, _ -> true } }
+    }
 }

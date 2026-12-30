@@ -22,6 +22,9 @@ The helpers in `com.kylecorry.lynx` throw `AssertionError` on the first countere
 // Check every input in a nonempty finite domain.
 verifyForAll(-100..100) { x -> x * x >= 0 }
 
+// Check every pair from two domains.
+verifyForAll(0..20, 0..20) { x, y -> maxOf(x, y) == maxOf(y, x) }
+
 // Check every reachable state of a three-position dial, including its initial state.
 verifyInvariant(initial = 0, successors = { position ->
     listOf((position + 1) % 3, (position + 2) % 3)

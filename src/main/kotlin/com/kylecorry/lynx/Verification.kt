@@ -12,6 +12,12 @@ fun <T> verifyForAll(domain: Iterable<T>, property: (T) -> Boolean) {
     }
 }
 
+/** Checks every pair of values from two finite, nonempty domains, stopping at the first counterexample. */
+fun <A, B> verifyForAll(first: Iterable<A>, second: Iterable<B>, property: (A, B) -> Boolean) {
+    val secondValues = second.toList()
+    verifyForAll(first.flatMap { a -> secondValues.map { b -> a to b } }) { (a, b) -> property(a, b) }
+}
+
 /**
  * Checks the invariant on every state reachable from [initial], including [initial] itself.
  * The reachable graph must be finite. States must have stable equality and hash codes,
