@@ -98,7 +98,11 @@ fun <M, S, O> verifyStateMachine(
     }
 }
 
-/** Samples [generate] using a seeded random stream. Replay a failure with the reported seed. */
+/**
+ * Samples [generate] using a seeded random stream. Replay a failure with the reported seed.
+ *
+ * The lynx.seed and lynx.iterations.multiplier system properties override [seed] and scale [iterations].
+ */
 fun <T> checkProperty(
     iterations: Int = 100,
     seed: Int = Random.nextInt(),
@@ -106,12 +110,13 @@ fun <T> checkProperty(
     property: (T) -> Boolean
 ) {
     require(iterations > 0) { "Iterations must be positive" }
-    val random = Random(seed)
-    repeat(iterations) { index ->
-        val value = withContextOnFailure({ "seed=$seed, iteration=${index + 1}, generating input" }) {
+    val actualSeed = overrideSeed(seed)
+    val random = Random(actualSeed)
+    repeat(scaleIterations(iterations)) { index ->
+        val value = withContextOnFailure({ "seed=$actualSeed, iteration=${index + 1}, generating input" }) {
             random.generate()
         }
-        verifyCase({ "seed=$seed, iteration=${index + 1}, input=$value" }) { property(value) }
+        verifyCase({ "seed=$actualSeed, iteration=${index + 1}, input=$value" }) { property(value) }
     }
 }
 
@@ -119,6 +124,8 @@ fun <T> checkProperty(
  * Runs independent sequences of [steps] operations against a fresh model and system.
  * [generate] may inspect the current model. [step] applies the operation to both and
  * returns whether they agree. Replay a failure with the same seed and sequence length.
+ *
+ * The lynx.seed and lynx.iterations.multiplier system properties override [seed] and scale [iterations].
  */
 fun <M, S, O> checkStateMachine(
     iterations: Int = 100,
@@ -131,9 +138,10 @@ fun <M, S, O> checkStateMachine(
 ) {
     require(iterations > 0) { "Iterations must be positive" }
     require(steps > 0) { "Steps must be positive" }
-    val random = Random(seed)
-    repeat(iterations) { iteration ->
-        val context = "seed=$seed, iteration=${iteration + 1}"
+    val actualSeed = overrideSeed(seed)
+    val random = Random(actualSeed)
+    repeat(scaleIterations(iterations)) { iteration ->
+        val context = "seed=$actualSeed, iteration=${iteration + 1}"
         val expected = withContextOnFailure({ context }, model)
         val actual = withContextOnFailure({ context }, system)
         val history = mutableListOf<O>()
@@ -147,6 +155,21 @@ fun <M, S, O> checkStateMachine(
             }
         }
     }
+}
+
+private fun overrideSeed(seed: Int): Int {
+    return when (val override = System.getProperty("lynx.seed")) {
+        null -> seed
+        "random" -> Random.nextInt()
+        else -> requireNotNull(override.toIntOrNull()) { "lynx.seed must be an integer or random" }
+    }
+}
+
+private fun scaleIterations(iterations: Int): Int {
+    val override = System.getProperty("lynx.iterations.multiplier") ?: return iterations
+    val multiplier = override.toIntOrNull()
+    require(multiplier != null && multiplier > 0) { "lynx.iterations.multiplier must be a positive integer" }
+    return (iterations.toLong() * multiplier).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 }
 
 private inline fun verifyCase(context: () -> String, property: () -> Boolean) {

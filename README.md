@@ -82,3 +82,25 @@ Uniform random values rarely include the values where bugs occur. `edgeInt`, `ed
 ```kotlin
 checkProperty(generate = { edgeDouble(-90.0, 90.0) }) { latitude -> latitude in -90.0..90.0 }
 ```
+
+### Exploring new inputs
+A fixed seed always checks the same inputs. These system properties change every `checkProperty` and `checkStateMachine` call, so a scheduled build can check more inputs than a normal build:
+
+- `lynx.seed`: `random`, or an integer to replay a failure. Overrides the seed in the test.
+- `lynx.iterations.multiplier`: a positive integer to multiply the iterations by.
+
+Gradle runs tests in a separate process, so forward the properties in `build.gradle.kts`:
+
+```kotlin
+tasks.withType<Test>().configureEach {
+    listOf("lynx.seed", "lynx.iterations.multiplier").forEach { name ->
+        providers.systemProperty(name).orNull?.let { systemProperty(name, it) }
+    }
+}
+```
+
+```shell
+./gradlew test -Dlynx.seed=random -Dlynx.iterations.multiplier=20
+```
+
+To replay a failure, run the failing test with the reported seed and the same multiplier.
