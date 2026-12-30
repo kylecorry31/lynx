@@ -9,7 +9,7 @@ plugins {
     id("maven-publish")
 }
 
-val versionName = "0.1.0"
+val versionName = "1.0.0"
 
 group = "com.kylecorry"
 version = versionName
