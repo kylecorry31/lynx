@@ -31,7 +31,7 @@ verifyInvariant(initial = 0, successors = { position ->
 }) { position -> position in 0..2 }
 
 // Sample inputs. Pass the reported seed to replay a failure.
-checkProperty(iterations = 1000, generate = { nextInt() }) { x ->
+checkProperty(iterations = 1000, generate = { edgeInt() }) { x ->
     x.toString().toInt() == x
 }
 ```
@@ -74,4 +74,11 @@ verifyStateMachine(
         model.size == queue.size
     }
 }
+```
+
+### Generating edge cases
+Uniform random values rarely include the values where bugs occur. `edgeInt`, `edgeLong`, `edgeDouble`, and `edgeFloat` extend `Random` to favor bounds, zero, and nearby values. The bounds are inclusive.
+
+```kotlin
+checkProperty(generate = { edgeDouble(-90.0, 90.0) }) { latitude -> latitude in -90.0..90.0 }
 ```
