@@ -49,6 +49,55 @@ fun <S> verifyInvariant(initial: S, successors: (S) -> Iterable<S>, invariant: (
     }
 }
 
+/**
+ * Checks every sequence of up to [depth] operations against a fresh model and system. The number of
+ * sequences grows exponentially with the depth. Shorter sequences are checked first, so a failure
+ * has as few operations as possible.
+ *
+ * [operations] returns the finite operations available for the current model, and may return none to
+ * end the sequence. Operations are reused with other instances of the model and system, so they must
+ * not hold state from either. [step] applies the operation to both and returns whether they agree,
+ * and must be deterministic.
+ */
+fun <M, S, O> verifyStateMachine(
+    depth: Int,
+    model: () -> M,
+    system: () -> S,
+    operations: (M) -> Iterable<O>,
+    step: (M, S, O) -> Boolean
+) {
+    require(depth > 0) { "Depth must be positive" }
+
+    fun operationsAfter(history: List<O>, expected: M): List<O> {
+        return withContextOnFailure({ "operations=$history, generating operations" }) {
+            operations(expected).toList()
+        }
+    }
+
+    // Each entry is a sequence which passed and the operations which can follow it
+    val pending = ArrayDeque<Pair<List<O>, List<O>>>()
+    val initial = operationsAfter(emptyList(), withContextOnFailure({ "creating model" }, model))
+    require(initial.isNotEmpty()) { "The initial model must have at least one operation" }
+    pending.addLast(emptyList<O>() to initial)
+
+    while (pending.isNotEmpty()) {
+        val (prefix, nextOperations) = pending.removeFirst()
+        for (next in nextOperations) {
+            val history = prefix + next
+            val expected = withContextOnFailure({ "creating model" }, model)
+            val actual = withContextOnFailure({ "creating system" }, system)
+            history.forEachIndexed { index, operation ->
+                verifyCase({ "step=${index + 1}, operations=${history.take(index + 1)}" }) {
+                    step(expected, actual, operation)
+                }
+            }
+            if (history.size < depth) {
+                pending.addLast(history to operationsAfter(history, expected))
+            }
+        }
+    }
+}
+
 /** Samples [generate] using a seeded random stream. Replay a failure with the reported seed. */
 fun <T> checkProperty(
     iterations: Int = 100,

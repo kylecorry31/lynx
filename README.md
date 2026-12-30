@@ -56,3 +56,22 @@ checkStateMachine(
     }
 }
 ```
+
+Use `verifyStateMachine` to check every sequence of operations up to a depth instead of sampling them. It reports a shortest failing sequence. The number of sequences grows exponentially, so use a small depth and few operations.
+
+```kotlin
+verifyStateMachine(
+    depth = 5,
+    model = { mutableListOf<Int>() },
+    system = { java.util.ArrayDeque<Int>() },
+    operations = { model -> if (model.isEmpty()) listOf(1, 2) else listOf(1, 2, null) }
+) { model, queue, value ->
+    if (value == null) {
+        model.removeAt(0) == queue.poll()
+    } else {
+        model.add(value)
+        queue.add(value)
+        model.size == queue.size
+    }
+}
+```

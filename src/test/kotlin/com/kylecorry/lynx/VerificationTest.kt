@@ -140,4 +140,46 @@ class VerificationTest {
         assertTrue(error.message!!.contains("input=(2, 2)"))
         assertThrows<IllegalArgumentException> { verifyForAll(1..2, emptyList<Int>()) { _, _ -> true } }
     }
+
+    @Test
+    fun verifiesEverySequenceUpToDepth() {
+        val sequences = mutableListOf<List<Int>>()
+        verifyStateMachine(
+            depth = 3,
+            model = { mutableListOf<Int>() },
+            system = { mutableListOf<Int>().also { sequences.add(it) } },
+            operations = { listOf(0, 1) }
+        ) { model, system, operation ->
+            model.add(operation)
+            system.add(operation)
+        }
+        assertEquals(2 + 4 + 8, sequences.size)
+        assertEquals(sequences.size, sequences.toSet().size)
+        assertEquals(sequences.sortedBy { it.size }, sequences)
+    }
+
+    @Test
+    fun verifyStateMachineReportsShortestSequence() {
+        val error = assertThrows<AssertionError> {
+            verifyStateMachine(
+                depth = 5,
+                model = { mutableListOf<Char>() },
+                system = { },
+                operations = { model -> if ('b' in model) listOf('a', 'c') else listOf('a', 'b') }
+            ) { model, _, operation ->
+                model.add(operation)
+                operation != 'c'
+            }
+        }
+        assertTrue(error.message!!.endsWith("step=2, operations=[b, c]"))
+    }
+
+    @Test
+    fun verifyStateMachineRejectsEmptyChecks() {
+        fun check(depth: Int, operations: List<Int>) {
+            verifyStateMachine(depth, { }, { }, { operations }) { _, _, _ -> true }
+        }
+        assertThrows<IllegalArgumentException> { check(0, listOf(1)) }
+        assertThrows<IllegalArgumentException> { check(1, emptyList()) }
+    }
 }
