@@ -2,8 +2,7 @@ package com.kylecorry.lynx
 
 import kotlin.random.Random
 
-/** Checks every value in a finite, nonempty domain, stopping at the first counterexample. */
-fun <T> verifyForAll(domain: Iterable<T>, property: (T) -> Boolean) {
+internal fun <T> verifyForAll(domain: Iterable<T>, property: (T) -> Boolean) {
     val values = domain.iterator()
     require(values.hasNext()) { "The domain must not be empty" }
     while (values.hasNext()) {
@@ -12,18 +11,12 @@ fun <T> verifyForAll(domain: Iterable<T>, property: (T) -> Boolean) {
     }
 }
 
-/** Checks every pair of values from two finite, nonempty domains, stopping at the first counterexample. */
-fun <A, B> verifyForAll(first: Iterable<A>, second: Iterable<B>, property: (A, B) -> Boolean) {
+internal fun <A, B> verifyForAll(first: Iterable<A>, second: Iterable<B>, property: (A, B) -> Boolean) {
     val secondValues = second.toList()
     verifyForAll(first.flatMap { a -> secondValues.map { b -> a to b } }) { (a, b) -> property(a, b) }
 }
 
-/**
- * Checks the invariant on every state reachable from [initial], including [initial] itself.
- * The reachable graph must be finite. States must have stable equality and hash codes,
- * and equal states must have equivalent successors. Failures include a shortest path.
- */
-fun <S> verifyInvariant(initial: S, successors: (S) -> Iterable<S>, invariant: (S) -> Boolean) {
+internal fun <S> verifyInvariant(initial: S, successors: (S) -> Iterable<S>, invariant: (S) -> Boolean) {
     val parents = mutableMapOf(initial to initial)
     val pending = ArrayDeque<S>()
     pending.addLast(initial)
@@ -49,17 +42,7 @@ fun <S> verifyInvariant(initial: S, successors: (S) -> Iterable<S>, invariant: (
     }
 }
 
-/**
- * Checks every sequence of up to [depth] operations against a fresh model and system. The number of
- * sequences grows exponentially with the depth. Shorter sequences are checked first, so a failure
- * has as few operations as possible.
- *
- * [operations] returns the finite operations available for the current model, and may return none to
- * end the sequence. Operations are reused with other instances of the model and system, so they must
- * not hold state from either. [step] applies the operation to both and returns whether they agree,
- * and must be deterministic.
- */
-fun <M, S, O> verifyStateMachine(
+internal fun <M, S, O> verifyStateMachine(
     depth: Int,
     model: () -> M,
     system: () -> S,
@@ -98,15 +81,7 @@ fun <M, S, O> verifyStateMachine(
     }
 }
 
-/**
- * Samples [generate] using a seeded random stream. Replay a failure with the reported seed.
- *
- * A failing input is simplified by rerunning [generate] and [property] up to [maxShrinks] times,
- * so both should be deterministic. Use 0 to only report the original input.
- *
- * The lynx.seed and lynx.iterations.multiplier system properties override [seed] and scale [iterations].
- */
-fun <T> checkProperty(
+internal fun <T> checkProperty(
     iterations: Int = 100,
     seed: Int = Random.nextInt(),
     generate: Random.() -> T,
@@ -135,17 +110,7 @@ fun <T> checkProperty(
     }
 }
 
-/**
- * Runs independent sequences of [steps] operations against a fresh model and system.
- * [generate] may inspect the current model. [step] applies the operation to both and
- * returns whether they agree. Replay a failure with the same seed and sequence length.
- *
- * A failing sequence is simplified by running up to [maxShrinks] other sequences, so all of
- * the functions should be deterministic. Use 0 to only report the original sequence.
- *
- * The lynx.seed and lynx.iterations.multiplier system properties override [seed] and scale [iterations].
- */
-fun <M, S, O> checkStateMachine(
+internal fun <M, S, O> checkStateMachine(
     iterations: Int = 100,
     steps: Int = 50,
     seed: Int = Random.nextInt(),
@@ -191,7 +156,7 @@ fun <M, S, O> checkStateMachine(
     }
 }
 
-private const val DEFAULT_MAX_SHRINKS = 1000
+internal const val DEFAULT_MAX_SHRINKS = 1000
 
 private fun overrideSeed(seed: Int): Int {
     return when (val override = System.getProperty("lynx.seed")) {
