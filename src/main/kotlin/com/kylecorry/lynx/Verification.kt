@@ -23,18 +23,21 @@ fun <S> verifyInvariant(initial: S, successors: (S) -> Iterable<S>, invariant: (
     pending.addLast(initial)
     while (pending.isNotEmpty()) {
         val state = pending.removeFirst()
-        verifyCase({
+        val describePath = {
             val path = mutableListOf(state)
             while (path.last() != initial) {
                 path.add(parents.getValue(path.last()))
             }
             "path=${path.asReversed().joinToString(" -> ")}"
-        }) { invariant(state) }
+        }
+        verifyCase(describePath) { invariant(state) }
 
-        for (next in successors(state)) {
-            if (next !in parents) {
-                parents[next] = state
-                pending.addLast(next)
+        withContextOnFailure({ "${describePath()}, generating successors" }) {
+            for (next in successors(state)) {
+                if (next !in parents) {
+                    parents[next] = state
+                    pending.addLast(next)
+                }
             }
         }
     }

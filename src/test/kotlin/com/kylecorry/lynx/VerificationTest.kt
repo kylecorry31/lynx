@@ -120,4 +120,14 @@ class VerificationTest {
         assertThrows<IllegalArgumentException> { verifyForAll(emptyList<Int>()) { true } }
         assertThrows<IllegalArgumentException> { checkProperty(0, generate = { 1 }) { true } }
     }
+
+    @Test
+    fun reportsPathWhenSuccessorsFail() {
+        val cause = IllegalStateException()
+        val error = assertThrows<AssertionError> {
+            verifyInvariant(0, { if (it == 2) throw cause else listOf(it + 1) }) { true }
+        }
+        assertSame(cause, error.cause)
+        assertTrue(error.message!!.contains("0 -> 1 -> 2"))
+    }
 }
