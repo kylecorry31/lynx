@@ -83,6 +83,9 @@ Uniform random values rarely include the values where bugs occur. `edgeInt`, `ed
 checkProperty(generate = { edgeDouble(-90.0, 90.0) }) { latitude -> latitude in -90.0..90.0 }
 ```
 
+### Simplified failures
+`checkProperty` and `checkStateMachine` simplify failures by rerunning the generator and property with fewer and smaller random choices. The error contains both the original failure and the simplest one found, which has the same exception type but may not be the smallest possible. Simplifying stops after `maxShrinks` attempts (1000 by default) or about 5 seconds. Set `maxShrinks` to 0 to disable it.
+
 ### Exploring new inputs
 A fixed seed always checks the same inputs. These system properties change every `checkProperty` and `checkStateMachine` call, so a scheduled build can check more inputs than a normal build:
 

@@ -101,22 +101,37 @@ fun <M, S, O> verifyStateMachine(
 /**
  * Samples [generate] using a seeded random stream. Replay a failure with the reported seed.
  *
+ * A failing input is simplified by rerunning [generate] and [property] up to [maxShrinks] times,
+ * so both should be deterministic. Use 0 to only report the original input.
+ *
  * The lynx.seed and lynx.iterations.multiplier system properties override [seed] and scale [iterations].
  */
 fun <T> checkProperty(
     iterations: Int = 100,
     seed: Int = Random.nextInt(),
     generate: Random.() -> T,
+    maxShrinks: Int = DEFAULT_MAX_SHRINKS,
     property: (T) -> Boolean
 ) {
     require(iterations > 0) { "Iterations must be positive" }
+    require(maxShrinks >= 0) { "Max shrinks must not be negative" }
     val actualSeed = overrideSeed(seed)
     val random = Random(actualSeed)
+
+    fun check(draws: DrawRandom, value: T): Failure? {
+        return findFailure({ listOf(draws.draws) }, { "input=$value" }) { property(value) }
+    }
+
     repeat(scaleIterations(iterations)) { index ->
-        val value = withContextOnFailure({ "seed=$actualSeed, iteration=${index + 1}, generating input" }) {
-            random.generate()
+        val context = "seed=$actualSeed, iteration=${index + 1}"
+        val draws = RecordingRandom(random)
+        val value = withContextOnFailure({ "$context, generating input" }) { draws.generate() }
+        val failure = check(draws, value) ?: return@repeat
+        val simplest = shrink(failure, maxShrinks, canRemoveGroups = false) { groups ->
+            val replay = ReplayRandom(groups.single())
+            check(replay, replay.generate())
         }
-        verifyCase({ "seed=$actualSeed, iteration=${index + 1}, input=$value" }) { property(value) }
+        throw createError(context, failure, simplest)
     }
 }
 
@@ -124,6 +139,9 @@ fun <T> checkProperty(
  * Runs independent sequences of [steps] operations against a fresh model and system.
  * [generate] may inspect the current model. [step] applies the operation to both and
  * returns whether they agree. Replay a failure with the same seed and sequence length.
+ *
+ * A failing sequence is simplified by running up to [maxShrinks] other sequences, so all of
+ * the functions should be deterministic. Use 0 to only report the original sequence.
  *
  * The lynx.seed and lynx.iterations.multiplier system properties override [seed] and scale [iterations].
  */
@@ -134,28 +152,46 @@ fun <M, S, O> checkStateMachine(
     model: () -> M,
     system: () -> S,
     generate: Random.(M) -> O,
+    maxShrinks: Int = DEFAULT_MAX_SHRINKS,
     step: (M, S, O) -> Boolean
 ) {
     require(iterations > 0) { "Iterations must be positive" }
     require(steps > 0) { "Steps must be positive" }
+    require(maxShrinks >= 0) { "Max shrinks must not be negative" }
     val actualSeed = overrideSeed(seed)
     val random = Random(actualSeed)
-    repeat(scaleIterations(iterations)) { iteration ->
-        val context = "seed=$actualSeed, iteration=${iteration + 1}"
+
+    fun runSequence(context: String, length: Int, randomForStep: (Int) -> DrawRandom): Failure? {
         val expected = withContextOnFailure({ context }, model)
         val actual = withContextOnFailure({ context }, system)
         val history = mutableListOf<O>()
-        repeat(steps) { index ->
+        val draws = mutableListOf<List<Draw>>()
+        repeat(length) { index ->
+            val stepRandom = randomForStep(index)
             val operation = withContextOnFailure({ "$context, step=${index + 1}, generating operation" }) {
-                random.generate(expected)
+                stepRandom.generate(expected)
             }
             history.add(operation)
-            verifyCase({ "$context, step=${index + 1}, operations=$history" }) {
+            draws.add(stepRandom.draws)
+            val failure = findFailure({ draws }, { "step=${index + 1}, operations=$history" }) {
                 step(expected, actual, operation)
             }
+            if (failure != null) return failure
         }
+        return null
+    }
+
+    repeat(scaleIterations(iterations)) { iteration ->
+        val context = "seed=$actualSeed, iteration=${iteration + 1}"
+        val failure = runSequence(context, steps) { RecordingRandom(random) } ?: return@repeat
+        val simplest = shrink(failure, maxShrinks, canRemoveGroups = true) { groups ->
+            runSequence(context, groups.size) { ReplayRandom(groups[it]) }
+        }
+        throw createError(context, failure, simplest)
     }
 }
+
+private const val DEFAULT_MAX_SHRINKS = 1000
 
 private fun overrideSeed(seed: Int): Int {
     return when (val override = System.getProperty("lynx.seed")) {
@@ -172,6 +208,29 @@ private fun scaleIterations(iterations: Int): Int {
     return (iterations.toLong() * multiplier).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 }
 
+private inline fun findFailure(draws: () -> Draws, description: () -> String, property: () -> Boolean): Failure? {
+    val cause = try {
+        if (property()) return null
+        null
+    } catch (e: AssertionError) {
+        e
+    } catch (e: Exception) {
+        if (isCancellation(e)) throw e
+        e
+    }
+    return Failure(draws(), description(), cause)
+}
+
+private fun createError(context: String, failure: Failure, simplest: Failure): AssertionError {
+    val verb = if (failure.cause is Exception) "threw" else "failed"
+    var message = "Property $verb for $context, ${failure.description}"
+    if (simplest !== failure) {
+        message += "\nSimplest failure found: ${simplest.description}"
+        simplest.cause?.let { message += " ($it)" }
+    }
+    return AssertionError(message, failure.cause)
+}
+
 private inline fun verifyCase(context: () -> String, property: () -> Boolean) {
     if (!withContextOnFailure(context, property)) {
         throw AssertionError("Property failed for ${context()}")
@@ -184,7 +243,7 @@ private inline fun <T> withContextOnFailure(context: () -> String, block: () -> 
     } catch (e: AssertionError) {
         throw AssertionError("Property failed for ${context()}", e)
     } catch (e: Exception) {
-        if (e is java.util.concurrent.CancellationException || e is InterruptedException) throw e
+        if (isCancellation(e)) throw e
         throw AssertionError("Property threw for ${context()}", e)
     }
 }
