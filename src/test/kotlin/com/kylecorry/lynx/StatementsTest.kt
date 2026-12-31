@@ -26,10 +26,10 @@ class StatementsTest {
     }
 
     @Test
-    fun everySamplePassesOptions() {
+    fun anyValuePassesOptions() {
         var count = 0
         val error = assertThrows<AssertionError> {
-            checkThat(everySample(iterations = 5, seed = 42, maxShrinks = 0) { 7 }).satisfies { ++count < 3 }
+            checkThat(anyValue(iterations = 5, seed = 42, maxShrinks = 0) { 7 }).satisfies { ++count < 3 }
         }
         assertEquals(3, count)
         assertTrue(error.message!!.contains("seed=42, iteration=3, input=7"))

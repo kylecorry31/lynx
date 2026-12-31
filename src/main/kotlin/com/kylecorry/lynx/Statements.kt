@@ -35,21 +35,37 @@ fun <S> everyReachableState(from: S, via: (S) -> Iterable<S>): Spec<(S) -> Boole
  *
  * The lynx.seed and lynx.iterations.multiplier system properties override [seed] and scale
  * [iterations].
+ *
+ * Inside another generator, use [value] to take one value instead.
  */
-fun <T> everySample(
+fun <T> anyValue(
     iterations: Int = 100,
     seed: Int = Random.nextInt(),
     maxShrinks: Int = DEFAULT_MAX_SHRINKS,
     generate: Random.() -> T
-): Spec<(T) -> Boolean> {
-    return Spec { property -> checkProperty(iterations, seed, generate, maxShrinks, property) }
+): Sample<T, (T) -> Boolean> {
+    return Sample(generate) { property -> checkProperty(iterations, seed, generate, maxShrinks, property) }
 }
 
 /** The system to check, made fresh by [create] for each sequence of operations. */
 fun <S> system(create: () -> S): SystemUnderTest<S> = SystemUnderTest(create)
 
 /** What to check, where [P] is the type of property it takes. */
-class Spec<P> internal constructor(internal val verify: (P) -> Unit)
+open class Spec<P> internal constructor(internal val verify: (P) -> Unit)
+
+/** A [Spec] of sampled inputs of type [T], which can also be used to generate one. */
+class Sample<T, P> internal constructor(
+    internal val generate: Random.() -> T,
+    verify: (P) -> Unit
+) : Spec<P>(verify)
+
+/**
+ * One value from this sample, for use inside a generator, as in anyInt(0, 10).value. It uses the
+ * generator's random, so the sample's iterations, seed, and maxShrinks are ignored.
+ */
+context(random: Random)
+val <T> Sample<T, *>.value: T
+    get() = generate(random)
 
 class Check<P> internal constructor(private val spec: Spec<P>) {
     /**
@@ -78,6 +94,17 @@ class SystemCheck<S> internal constructor(private val system: () -> S) {
         return Check(Spec { property ->
             verifyStateMachine(upTo, system, {}, operations) { state, _, operation -> property(state, operation) }
         })
+    }
+
+    /** [underRandomOperations] with operations from a sample, as in underRandomOperations(anyInt()). */
+    fun <O> underRandomOperations(
+        operation: Sample<O, *>,
+        iterations: Int = 100,
+        steps: Int = 50,
+        seed: Int = Random.nextInt(),
+        maxShrinks: Int = DEFAULT_MAX_SHRINKS
+    ): Check<(S, O) -> Boolean> {
+        return underRandomOperations(iterations, steps, seed, maxShrinks) { operation.generate(this) }
     }
 
     /**
@@ -114,6 +141,17 @@ class ComparisonCheck<M, S> internal constructor(private val model: () -> M, pri
      */
     fun <O> underAllSequences(upTo: Int, operations: (M) -> Iterable<O>): OperationCheck<M, S, O> {
         return OperationCheck { step -> verifyStateMachine(upTo, model, system, operations, step) }
+    }
+
+    /** [underRandomOperations] with operations from a sample, as in underRandomOperations(anyInt()). */
+    fun <O> underRandomOperations(
+        operation: Sample<O, *>,
+        iterations: Int = 100,
+        steps: Int = 50,
+        seed: Int = Random.nextInt(),
+        maxShrinks: Int = DEFAULT_MAX_SHRINKS
+    ): OperationCheck<M, S, O> {
+        return underRandomOperations(iterations, steps, seed, maxShrinks) { operation.generate(this) }
     }
 
     /**

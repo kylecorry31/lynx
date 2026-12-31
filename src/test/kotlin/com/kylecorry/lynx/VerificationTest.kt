@@ -179,7 +179,7 @@ class VerificationTest {
                 operation != 'c'
             }
         }
-        assertTrue(error.message!!.endsWith("step=2, operations=[b, c]"))
+        assertTrue(error.message!!.endsWith("step=2, operations=['b', 'c']"))
     }
 
     @Test

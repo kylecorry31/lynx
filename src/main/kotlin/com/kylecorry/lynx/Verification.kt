@@ -5,10 +5,17 @@ import kotlin.random.Random
 internal fun <T> verifyForAll(domain: Iterable<T>, property: (T) -> Boolean) {
     val values = domain.iterator()
     require(values.hasNext()) { "The domain must not be empty" }
+    var checked = false
     while (values.hasNext()) {
         val value = values.next()
-        verifyCase({ "input=$value" }) { property(value) }
+        try {
+            verifyCase({ "input=${describe(value)}" }) { property(value) }
+            checked = true
+        } catch (_: AssumptionFailed) {
+            // The input doesn't apply
+        }
     }
+    if (!checked) throw AssertionError("Property was not checked because assume skipped every input")
 }
 
 internal fun <A, B> verifyForAll(first: Iterable<A>, second: Iterable<B>, property: (A, B) -> Boolean) {
@@ -29,7 +36,7 @@ internal fun <S> verifyInvariant(initial: S, successors: (S) -> Iterable<S>, inv
             while (path.last() != initial) {
                 path.add(parents.getValue(path.last()))
             }
-            "path=${path.asReversed().joinToString(" -> ")}"
+            "path=${path.asReversed().joinToString(" -> ") { describe(it) }}"
         }
         verifyCase(describePath) { invariant(state) }
 
@@ -54,7 +61,7 @@ internal fun <M, S, O> verifyStateMachine(
     require(depth > 0) { "Depth must be positive" }
 
     fun operationsAfter(history: List<O>, expected: M): List<O> {
-        return withContextOnFailure({ "operations=$history, generating operations" }) {
+        return withContextOnFailure({ "operations=${describe(history)}, generating operations" }) {
             operations(expected).toList()
         }
     }
@@ -72,7 +79,7 @@ internal fun <M, S, O> verifyStateMachine(
             val expected = withContextOnFailure({ "creating model" }, model)
             val actual = withContextOnFailure({ "creating system" }, system)
             history.forEachIndexed { index, operation ->
-                verifyCase({ "step=${index + 1}, operations=${history.take(index + 1)}" }) {
+                verifyCase({ "step=${index + 1}, operations=${describe(history.take(index + 1))}" }) {
                     step(expected, actual, operation)
                 }
             }
@@ -96,14 +103,32 @@ internal fun <T> checkProperty(
     val random = Random(actualSeed)
 
     fun check(draws: DrawRandom, value: T): Failure? {
-        return findFailure({ listOf(draws.draws) }, { "input=$value" }) { property(value) }
+        return findFailure({ listOf(draws.draws) }, { "input=${describe(value)}" }) { property(value) }
     }
 
-    repeat(scaleIterations(iterations)) { index ->
-        val context = "seed=$actualSeed, iteration=${index + 1}"
+    val required = scaleIterations(iterations)
+    val maxAttempts = required.toLong() * MAX_ATTEMPTS_PER_ITERATION
+    var checked = 0
+    var attempt = 0L
+    while (checked < required) {
+        if (attempt == maxAttempts) {
+            throw AssertionError(
+                "assume skipped too many inputs for seed=$actualSeed, " +
+                        "only $checked of $required were checked in $maxAttempts attempts"
+            )
+        }
+        attempt++
+        val context = "seed=$actualSeed, iteration=$attempt"
         val draws = RecordingRandom(random)
-        val value = withContextOnFailure({ "$context, generating input" }) { draws.generate() }
-        val failure = check(draws, value) ?: return@repeat
+        val failure: Failure?
+        try {
+            val value = withContextOnFailure({ "$context, generating input" }) { draws.generate() }
+            failure = check(draws, value)
+        } catch (_: AssumptionFailed) {
+            continue
+        }
+        checked++
+        if (failure == null) continue
         val simplest = shrink(failure, maxShrinks, canRemoveGroups = false) { groups ->
             val replay = ReplayRandom(groups.single())
             check(replay, replay.generate())
@@ -140,7 +165,7 @@ internal fun <M, S, O> checkStateMachine(
             }
             history.add(operation)
             draws.add(stepRandom.draws)
-            val failure = findFailure({ draws }, { "step=${index + 1}, operations=$history" }) {
+            val failure = findFailure({ draws }, { "step=${index + 1}, operations=${describe(history)}" }) {
                 step(expected, actual, operation)
             }
             if (failure != null) return failure
