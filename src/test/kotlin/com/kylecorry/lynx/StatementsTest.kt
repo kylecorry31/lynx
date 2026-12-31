@@ -58,4 +58,38 @@ class StatementsTest {
         }
         assertTrue(error.message!!.contains("seed=8, iteration=1, step=3, operations=[0, 1, 2]"))
     }
+
+    @Test
+    fun checksAnInvariantAfterEverySequence() {
+        val error = assertThrows<AssertionError> {
+            system { mutableListOf<Int>() }
+                .forAllSequences(upTo = 3, of = { listOf(1, 2) })
+                .holds { list, operation ->
+                    list.add(operation)
+                    list.sum() < 4
+                }
+        }
+        assertTrue(error.message!!.contains("operations=[2, 2]"))
+    }
+
+    @Test
+    fun checksAnInvariantAfterRandomOperations() {
+        var systems = 0
+        var operations = 0
+        system { mutableListOf<Int>().also { systems++ } }
+            .forRandomSequences(3, of = { it.size }, steps = 4)
+            .holds { list, operation ->
+                operations++
+                list.add(operation)
+            }
+        assertEquals(3, systems)
+        assertEquals(12, operations)
+
+        val error = assertThrows<AssertionError> {
+            system { mutableListOf<Int>() }
+                .forRandomSequences(of = { it.size }, seed = 8, maxShrinks = 0)
+                .holds { list, operation -> list.add(operation) && operation < 2 }
+        }
+        assertTrue(error.message!!.contains("seed=8, iteration=1, step=3, operations=[0, 1, 2]"))
+    }
 }

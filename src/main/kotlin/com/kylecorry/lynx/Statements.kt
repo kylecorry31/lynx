@@ -19,7 +19,7 @@ fun <T> forRandom(
     generate: Random.() -> T
 ): ForRandom<T> = ForRandom(iterations, seed, maxShrinks, generate)
 
-/** The system under test, to be compared with a model. */
+/** The system under test, to check after each operation or to compare with a model. */
 fun <S> system(create: () -> S): SystemUnderTest<S> = SystemUnderTest(create)
 
 class ForAll<T> internal constructor(private val domain: Iterable<T>) {
@@ -62,6 +62,40 @@ class ForRandom<T> internal constructor(
 class SystemUnderTest<S> internal constructor(private val system: () -> S) {
     /** The simpler implementation which the system must agree with. */
     fun <M> behavesLike(model: () -> M): Comparison<M, S> = Comparison(model, system)
+
+    /**
+     * Every sequence of up to [upTo] operations on a fresh system, without a model.
+     * [of] returns the operations available for the current system. See [Comparison.forAllSequences].
+     */
+    fun <O> forAllSequences(upTo: Int, of: (S) -> Iterable<O>): ForSequences<S, O> {
+        return ForSequences { step -> verifyStateMachine(upTo, system, {}, of) { state, _, operation -> step(state, operation) } }
+    }
+
+    /**
+     * Random sequences of operations on a fresh system, without a model.
+     * [of] generates an operation and may inspect the current system. See [Comparison.forRandomSequences].
+     */
+    fun <O> forRandomSequences(
+        iterations: Int = 100,
+        of: Random.(S) -> O,
+        steps: Int = 50,
+        seed: Int = Random.nextInt(),
+        maxShrinks: Int = DEFAULT_MAX_SHRINKS
+    ): ForSequences<S, O> {
+        return ForSequences { step ->
+            checkStateMachine(iterations, steps, seed, system, {}, of, maxShrinks) { state, _, operation ->
+                step(state, operation)
+            }
+        }
+    }
+}
+
+class ForSequences<S, O> internal constructor(private val check: ((S, O) -> Boolean) -> Unit) {
+    /**
+     * [step] applies the operation to the system and returns whether the invariant still holds.
+     * It must be deterministic. The initial system is not checked before the first operation.
+     */
+    fun holds(step: (S, O) -> Boolean) = check(step)
 }
 
 class Comparison<M, S> internal constructor(private val model: () -> M, private val system: () -> S) {

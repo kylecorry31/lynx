@@ -76,11 +76,28 @@ system { java.util.ArrayDeque<Int>() }
     }
 ```
 
+To check an invariant without a model, leave out `behavesLike`. The step applies the operation and returns whether the invariant still holds. This works with `forAllSequences` too.
+
+```kotlin
+system { java.util.ArrayDeque<Int>() }
+    .forRandomSequences(of = { nextInt() })
+    .holds { queue, value ->
+        queue.add(value)
+        queue.peekLast() == value
+    }
+```
+
 ### Generating edge cases
 Uniform random values rarely include the values where bugs occur. `edgeInt`, `edgeLong`, `edgeDouble`, and `edgeFloat` extend `Random` to favor bounds, zero, and nearby values. The bounds are inclusive.
 
 ```kotlin
 forRandom { edgeDouble(-90.0, 90.0) }.holds { latitude -> latitude in -90.0..90.0 }
+```
+
+`edgeString` joins characters which tend to break parsers, such as quotes, newlines, and emoji. Pass `characters` to choose your own. `orNull` returns null a quarter of the time, for optional values.
+
+```kotlin
+forRandom { orNull { edgeString(0..20) } }.holds { name -> name.orEmpty().trim().length <= name.orEmpty().length }
 ```
 
 ### Simplified failures

@@ -55,6 +55,26 @@ fun Random.edgeFloat(min: Float, max: Float): Float {
     ).toFloat().coerceIn(min, max)
 }
 
+/**
+ * Generates a string by joining a number of [characters] chosen from [length], favoring the bounds.
+ * Each character is a string, so it can be an emoji or a sequence such as a delimiter. The defaults
+ * include those which tend to break parsers. Failures shrink toward the first character.
+ */
+fun Random.edgeString(length: IntRange = 0..8, characters: List<String> = EDGE_CHARACTERS): String {
+    require(length.first >= 0) { "The length must not be negative" }
+    require(characters.isNotEmpty()) { "The characters must not be empty" }
+    return List(edgeInt(length)) { characters.random(this) }.joinToString("")
+}
+
+/** Generates null a quarter of the time, and otherwise a value from [generate]. */
+fun <T> Random.orNull(generate: Random.() -> T): T? {
+    return if (nextInt(4) == 0) null else generate()
+}
+
+private val EDGE_CHARACTERS = listOf(
+    "a", "B", "1", " ", ",", ";", "\"", "'", "\\", "-", "\n", "\r", "\t", "\u0000", "é", "中", "🏕"
+)
+
 private fun Random.edgeReal(
     min: Double,
     max: Double,

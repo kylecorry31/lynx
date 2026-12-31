@@ -59,6 +59,20 @@ class EdgeGeneratorsTest {
     }
 
     @Test
+    fun stringsUseTheCharactersAndLengths() {
+        val strings = sample { edgeString(1..2, listOf("a", "🏕")) }
+        assertEquals(setOf("a", "🏕", "aa", "a🏕", "🏕a", "🏕🏕"), strings)
+        assertTrue("" in sample { edgeString() })
+        assertThrows<IllegalArgumentException> { Random.edgeString(characters = emptyList()) }
+        assertThrows<IllegalArgumentException> { Random.edgeString(-1..1) }
+    }
+
+    @Test
+    fun orNullIncludesNullAndValues() {
+        assertEquals(setOf(null, 7), sample { orNull { 7 } })
+    }
+
+    @Test
     fun rejectsInvalidRanges() {
         assertThrows<IllegalArgumentException> { Random.edgeInt(1..0) }
         assertThrows<IllegalArgumentException> { Random.edgeDouble(1.0, 0.0) }
