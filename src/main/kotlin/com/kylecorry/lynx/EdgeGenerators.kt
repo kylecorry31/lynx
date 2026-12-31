@@ -8,12 +8,12 @@ import kotlin.random.Random
 import kotlin.random.nextLong
 
 /** Generates an int in [range], favoring the bounds, values near zero, and small magnitudes. */
-fun Random.edgeInt(range: IntRange = Int.MIN_VALUE..Int.MAX_VALUE): Int {
-    return edgeLong(range.first.toLong()..range.last.toLong()).toInt()
+fun Random.edgeCaseInt(range: IntRange = Int.MIN_VALUE..Int.MAX_VALUE): Int {
+    return edgeCaseLong(range.first.toLong()..range.last.toLong()).toInt()
 }
 
 /** Generates a long in [range], favoring the bounds, values near zero, and small magnitudes. */
-fun Random.edgeLong(range: LongRange = Long.MIN_VALUE..Long.MAX_VALUE): Long {
+fun Random.edgeCaseLong(range: LongRange = Long.MIN_VALUE..Long.MAX_VALUE): Long {
     require(!range.isEmpty()) { "The range must not be empty" }
     // The plain choice is first because failures shrink toward it
     return when (nextInt(4)) {
@@ -38,7 +38,7 @@ fun Random.edgeLong(range: LongRange = Long.MIN_VALUE..Long.MAX_VALUE): Long {
  * Generates a finite double from [min] to [max], inclusive, favoring the bounds, zero,
  * whole numbers, and the closest representable values to them.
  */
-fun Random.edgeDouble(min: Double, max: Double): Double {
+fun Random.edgeCaseDouble(min: Double, max: Double): Double {
     return edgeReal(min, max, { it.nextUp() }, { it.nextDown() })
 }
 
@@ -46,7 +46,7 @@ fun Random.edgeDouble(min: Double, max: Double): Double {
  * Generates a finite float from [min] to [max], inclusive, favoring the bounds, zero,
  * whole numbers, and the closest representable values to them.
  */
-fun Random.edgeFloat(min: Float, max: Float): Float {
+fun Random.edgeCaseFloat(min: Float, max: Float): Float {
     return edgeReal(
         min.toDouble(),
         max.toDouble(),
@@ -60,10 +60,16 @@ fun Random.edgeFloat(min: Float, max: Float): Float {
  * Each character is a string, so it can be an emoji or a sequence such as a delimiter. The defaults
  * include those which tend to break parsers. Failures shrink toward the first character.
  */
-fun Random.edgeString(length: IntRange = 0..8, characters: List<String> = EDGE_CHARACTERS): String {
+fun Random.edgeCaseString(length: IntRange = 0..8, characters: List<String> = EDGE_CHARACTERS): String {
     require(length.first >= 0) { "The length must not be negative" }
     require(characters.isNotEmpty()) { "The characters must not be empty" }
-    return List(edgeInt(length)) { characters.random(this) }.joinToString("")
+    return List(edgeCaseInt(length)) { characters.random(this) }.joinToString("")
+}
+
+/** Generates one of the [values], each equally likely. Failures shrink toward the first. */
+fun <T> Random.oneOf(vararg values: T): T {
+    require(values.isNotEmpty()) { "The values must not be empty" }
+    return values[nextInt(values.size)]
 }
 
 /** Generates null a quarter of the time, and otherwise a value from [generate]. */

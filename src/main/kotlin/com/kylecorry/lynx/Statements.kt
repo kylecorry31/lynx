@@ -2,123 +2,124 @@ package com.kylecorry.lynx
 
 import kotlin.random.Random
 
-/** Every value in [domain]. */
-fun <T> forAll(domain: Iterable<T>): ForAll<T> = ForAll(domain)
+/** States that the property given to [Check.satisfies] holds for everything described by [spec]. */
+fun <P> checkThat(spec: Spec<P>): Check<P> = Check(spec)
 
-/** Every pair of values from [first] and [second]. */
-fun <A, B> forAll(first: Iterable<A>, second: Iterable<B>): ForAllPairs<A, B> = ForAllPairs(first, second)
+/** States how [system] behaves under sequences of operations. */
+fun <S> checkThat(system: SystemUnderTest<S>): SystemCheck<S> = SystemCheck(system.create)
 
-/** Every state reachable from [from] by following [via], including [from] itself. */
-fun <S> forAllReachable(from: S, via: (S) -> Iterable<S>): ForAllReachable<S> = ForAllReachable(from, via)
+/** Every value in [domain], which must be finite and nonempty. */
+fun <T> everyValue(domain: Iterable<T>): Spec<(T) -> Boolean> {
+    return Spec { property -> verifyForAll(domain, property) }
+}
 
-/** Random values from [generate]. See [ForRandom.holds] for the options. */
-fun <T> forRandom(
+/** Every pair of a value from [first] and one from [second], which must both be finite and nonempty. */
+fun <A, B> everyPair(first: Iterable<A>, second: Iterable<B>): Spec<(A, B) -> Boolean> {
+    return Spec { property -> verifyForAll(first, second, property) }
+}
+
+/**
+ * Every state reachable from [from] by following [via], including [from] itself. The reachable graph
+ * must be finite. States must have stable equality and hash codes, and equal states must have
+ * equivalent successors. Failures include a shortest path.
+ */
+fun <S> everyReachableState(from: S, via: (S) -> Iterable<S>): Spec<(S) -> Boolean> {
+    return Spec { invariant -> verifyInvariant(from, via, invariant) }
+}
+
+/**
+ * Random values from [generate], using a seeded random stream. Replay a failure with the reported seed.
+ *
+ * A failing input is simplified by rerunning the generator and property up to [maxShrinks] times,
+ * so both should be deterministic. Use 0 to only report the original input.
+ *
+ * The lynx.seed and lynx.iterations.multiplier system properties override [seed] and scale
+ * [iterations].
+ */
+fun <T> everySample(
     iterations: Int = 100,
     seed: Int = Random.nextInt(),
     maxShrinks: Int = DEFAULT_MAX_SHRINKS,
     generate: Random.() -> T
-): ForRandom<T> = ForRandom(iterations, seed, maxShrinks, generate)
+): Spec<(T) -> Boolean> {
+    return Spec { property -> checkProperty(iterations, seed, generate, maxShrinks, property) }
+}
 
-/** The system under test, to check after each operation or to compare with a model. */
+/** The system to check, made fresh by [create] for each sequence of operations. */
 fun <S> system(create: () -> S): SystemUnderTest<S> = SystemUnderTest(create)
 
-class ForAll<T> internal constructor(private val domain: Iterable<T>) {
-    /** Checks every value in a finite, nonempty domain, stopping at the first counterexample. */
-    fun holds(property: (T) -> Boolean) = verifyForAll(domain, property)
-}
+/** What to check, where [P] is the type of property it takes. */
+class Spec<P> internal constructor(internal val verify: (P) -> Unit)
 
-class ForAllPairs<A, B> internal constructor(private val first: Iterable<A>, private val second: Iterable<B>) {
-    /** Checks every pair of values from two finite, nonempty domains, stopping at the first counterexample. */
-    fun holds(property: (A, B) -> Boolean) = verifyForAll(first, second, property)
-}
-
-class ForAllReachable<S> internal constructor(private val initial: S, private val successors: (S) -> Iterable<S>) {
+class Check<P> internal constructor(private val spec: Spec<P>) {
     /**
-     * Checks the invariant on every reachable state. The reachable graph must be finite. States must
-     * have stable equality and hash codes, and equal states must have equivalent successors.
-     * Failures include a shortest path.
+     * Throws an [AssertionError] on the first case where [property] returns false or throws.
+     *
+     * For a system without a model, [property] applies the operation and returns whether the
+     * invariant still holds.
      */
-    fun holds(invariant: (S) -> Boolean) = verifyInvariant(initial, successors, invariant)
+    fun satisfies(property: P) = spec.verify(property)
 }
 
-class ForRandom<T> internal constructor(
-    private val iterations: Int,
-    private val seed: Int,
-    private val maxShrinks: Int,
-    private val generate: Random.() -> T
-) {
-    /**
-     * Samples the generator using a seeded random stream. Replay a failure with the reported seed.
-     *
-     * A failing input is simplified by rerunning the generator and property up to maxShrinks times,
-     * so both should be deterministic. Use 0 to only report the original input.
-     *
-     * The lynx.seed and lynx.iterations.multiplier system properties override the seed and scale
-     * the iterations.
-     */
-    fun holds(property: (T) -> Boolean) = checkProperty(iterations, seed, generate, maxShrinks, property)
-}
+class SystemUnderTest<S> internal constructor(internal val create: () -> S)
 
-class SystemUnderTest<S> internal constructor(private val system: () -> S) {
+class SystemCheck<S> internal constructor(private val system: () -> S) {
     /** The simpler implementation which the system must agree with. */
-    fun <M> behavesLike(model: () -> M): Comparison<M, S> = Comparison(model, system)
+    fun <M> behavesLike(model: () -> M): ComparisonCheck<M, S> = ComparisonCheck(model, system)
 
     /**
      * Every sequence of up to [upTo] operations on a fresh system, without a model.
-     * [of] returns the operations available for the current system. See [Comparison.forAllSequences].
+     * [operations] returns those available for the current system. See [ComparisonCheck.underAllSequences].
+     *
+     * The property is given the system and operation. The initial system is not checked before the
+     * first operation.
      */
-    fun <O> forAllSequences(upTo: Int, of: (S) -> Iterable<O>): ForSequences<S, O> {
-        return ForSequences { step -> verifyStateMachine(upTo, system, {}, of) { state, _, operation -> step(state, operation) } }
+    fun <O> underAllSequences(upTo: Int, operations: (S) -> Iterable<O>): Check<(S, O) -> Boolean> {
+        return Check(Spec { property ->
+            verifyStateMachine(upTo, system, {}, operations) { state, _, operation -> property(state, operation) }
+        })
     }
 
     /**
      * Random sequences of operations on a fresh system, without a model.
-     * [of] generates an operation and may inspect the current system. See [Comparison.forRandomSequences].
+     * [operation] generates one and may inspect the current system. See [ComparisonCheck.underRandomOperations].
+     *
+     * The property is given the system and operation. The initial system is not checked before the
+     * first operation.
      */
-    fun <O> forRandomSequences(
+    fun <O> underRandomOperations(
         iterations: Int = 100,
-        of: Random.(S) -> O,
         steps: Int = 50,
         seed: Int = Random.nextInt(),
-        maxShrinks: Int = DEFAULT_MAX_SHRINKS
-    ): ForSequences<S, O> {
-        return ForSequences { step ->
-            checkStateMachine(iterations, steps, seed, system, {}, of, maxShrinks) { state, _, operation ->
-                step(state, operation)
+        maxShrinks: Int = DEFAULT_MAX_SHRINKS,
+        operation: Random.(S) -> O
+    ): Check<(S, O) -> Boolean> {
+        return Check(Spec { property ->
+            checkStateMachine(iterations, steps, seed, system, {}, operation, maxShrinks) { state, _, next ->
+                property(state, next)
             }
-        }
+        })
     }
 }
 
-class ForSequences<S, O> internal constructor(private val check: ((S, O) -> Boolean) -> Unit) {
+class ComparisonCheck<M, S> internal constructor(private val model: () -> M, private val system: () -> S) {
     /**
-     * [step] applies the operation to the system and returns whether the invariant still holds.
-     * It must be deterministic. The initial system is not checked before the first operation.
-     */
-    fun holds(step: (S, O) -> Boolean) = check(step)
-}
-
-class Comparison<M, S> internal constructor(private val model: () -> M, private val system: () -> S) {
-    /**
-     * Checks every sequence of up to [upTo] operations against a fresh model and system. The number
-     * of sequences grows exponentially with the length. Shorter sequences are checked first, so a
+     * Every sequence of up to [upTo] operations against a fresh model and system. The number of
+     * sequences grows exponentially with the length. Shorter sequences are checked first, so a
      * failure has as few operations as possible.
      *
-     * [of] returns the finite operations available for the current model, and may return none to end
-     * the sequence. Operations are reused with other instances of the model and system, so they must
-     * not hold state from either. [step] applies the operation to both and returns whether they agree,
-     * and must be deterministic.
+     * [operations] returns the finite operations available for the current model, and may return none
+     * to end the sequence. Operations are reused with other instances of the model and system, so they
+     * must not hold state from either.
      */
-    fun <O> forAllSequences(
-        upTo: Int,
-        of: (M) -> Iterable<O>,
-        step: (M, S, O) -> Boolean
-    ) = verifyStateMachine(upTo, model, system, of, step)
+    fun <O> underAllSequences(upTo: Int, operations: (M) -> Iterable<O>): OperationCheck<M, S, O> {
+        return OperationCheck { step -> verifyStateMachine(upTo, model, system, operations, step) }
+    }
 
     /**
-     * Runs independent sequences of [steps] operations against a fresh model and system.
-     * [of] generates an operation and may inspect the current model. [step] applies the operation to
-     * both and returns whether they agree. Replay a failure with the same seed and sequence length.
+     * Independent random sequences of [steps] operations against a fresh model and system.
+     * [operation] generates one and may inspect the current model. Replay a failure with the same
+     * seed and sequence length.
      *
      * A failing sequence is simplified by running up to [maxShrinks] other sequences, so all of
      * the functions should be deterministic. Use 0 to only report the original sequence.
@@ -126,12 +127,24 @@ class Comparison<M, S> internal constructor(private val model: () -> M, private 
      * The lynx.seed and lynx.iterations.multiplier system properties override [seed] and scale
      * [iterations].
      */
-    fun <O> forRandomSequences(
+    fun <O> underRandomOperations(
         iterations: Int = 100,
-        of: Random.(M) -> O,
         steps: Int = 50,
         seed: Int = Random.nextInt(),
         maxShrinks: Int = DEFAULT_MAX_SHRINKS,
-        step: (M, S, O) -> Boolean
-    ) = checkStateMachine(iterations, steps, seed, model, system, of, maxShrinks, step)
+        operation: Random.(M) -> O
+    ): OperationCheck<M, S, O> {
+        return OperationCheck { step ->
+            checkStateMachine(iterations, steps, seed, model, system, operation, maxShrinks, step)
+        }
+    }
+}
+
+class OperationCheck<M, S, O> internal constructor(private val verify: ((M, S, O) -> Boolean) -> Unit) {
+    /**
+     * [step] applies the operation to both the model and system and returns whether they agree.
+     * It must be deterministic. Throws an [AssertionError] on the first sequence where it returns
+     * false or throws.
+     */
+    fun whenApplying(step: (M, S, O) -> Boolean) = verify(step)
 }

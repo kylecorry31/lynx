@@ -142,6 +142,14 @@ class VerificationTest {
     }
 
     @Test
+    fun makesPairsAsTheyAreChecked() {
+        var read = 0
+        val first = Iterable { generateSequence(1) { it + 1 }.onEach { read++ }.iterator() }
+        assertThrows<AssertionError> { verifyForAll(first, 1..2) { a, _ -> a < 3 } }
+        assertEquals(3, read)
+    }
+
+    @Test
     fun verifiesEverySequenceUpToDepth() {
         val sequences = mutableListOf<List<Int>>()
         verifyStateMachine(

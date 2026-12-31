@@ -7,29 +7,29 @@ import org.junit.jupiter.api.assertThrows
 
 class StatementsTest {
     @Test
-    fun forAllChecksEveryValueAndPair() {
+    fun checksEveryValueAndPair() {
         val values = mutableListOf<Int>()
-        forAll(1..3).holds { values.add(it) }
+        checkThat(everyValue(1..3)).satisfies { values.add(it) }
         assertEquals(listOf(1, 2, 3), values)
 
         val pairs = mutableListOf<Pair<Int, Char>>()
-        forAll(1..2, 'a'..'b').holds { a, b -> pairs.add(a to b) }
+        checkThat(everyPair(1..2, 'a'..'b')).satisfies { a, b -> pairs.add(a to b) }
         assertEquals(listOf(1 to 'a', 1 to 'b', 2 to 'a', 2 to 'b'), pairs)
     }
 
     @Test
-    fun forAllReachableReportsPath() {
+    fun everyReachableStateReportsPath() {
         val error = assertThrows<AssertionError> {
-            forAllReachable(from = 0, via = { listOf(it + 1) }).holds { it < 2 }
+            checkThat(everyReachableState(from = 0) { listOf(it + 1) }).satisfies { it < 2 }
         }
         assertTrue(error.message!!.contains("0 -> 1 -> 2"))
     }
 
     @Test
-    fun forRandomPassesOptions() {
+    fun everySamplePassesOptions() {
         var count = 0
         val error = assertThrows<AssertionError> {
-            forRandom(iterations = 5, seed = 42, maxShrinks = 0) { 7 }.holds { ++count < 3 }
+            checkThat(everySample(iterations = 5, seed = 42, maxShrinks = 0) { 7 }).satisfies { ++count < 3 }
         }
         assertEquals(3, count)
         assertTrue(error.message!!.contains("seed=42, iteration=3, input=7"))
@@ -38,8 +38,10 @@ class StatementsTest {
     @Test
     fun behavesLikeChecksAllSequences() {
         val error = assertThrows<AssertionError> {
-            system { }.behavesLike { mutableListOf<Int>() }
-                .forAllSequences(upTo = 3, of = { listOf(1, 2) }) { model, _, operation ->
+            checkThat(system { })
+                .behavesLike { mutableListOf<Int>() }
+                .underAllSequences(upTo = 3) { listOf(1, 2) }
+                .whenApplying { model, _, operation ->
                     model.add(operation)
                     model.sum() < 4
                 }
@@ -50,8 +52,10 @@ class StatementsTest {
     @Test
     fun behavesLikeChecksRandomSequences() {
         val error = assertThrows<AssertionError> {
-            system { }.behavesLike { mutableListOf<Int>() }
-                .forRandomSequences(1, of = { it.size }, steps = 4, seed = 8, maxShrinks = 0) { model, _, operation ->
+            checkThat(system { })
+                .behavesLike { mutableListOf<Int>() }
+                .underRandomOperations(iterations = 1, steps = 4, seed = 8, maxShrinks = 0) { it.size }
+                .whenApplying { model, _, operation ->
                     model.add(operation)
                     operation < 2
                 }
@@ -62,9 +66,9 @@ class StatementsTest {
     @Test
     fun checksAnInvariantAfterEverySequence() {
         val error = assertThrows<AssertionError> {
-            system { mutableListOf<Int>() }
-                .forAllSequences(upTo = 3, of = { listOf(1, 2) })
-                .holds { list, operation ->
+            checkThat(system { mutableListOf<Int>() })
+                .underAllSequences(upTo = 3) { listOf(1, 2) }
+                .satisfies { list, operation ->
                     list.add(operation)
                     list.sum() < 4
                 }
@@ -76,9 +80,9 @@ class StatementsTest {
     fun checksAnInvariantAfterRandomOperations() {
         var systems = 0
         var operations = 0
-        system { mutableListOf<Int>().also { systems++ } }
-            .forRandomSequences(3, of = { it.size }, steps = 4)
-            .holds { list, operation ->
+        checkThat(system { mutableListOf<Int>().also { systems++ } })
+            .underRandomOperations(3, steps = 4) { it.size }
+            .satisfies { list, operation ->
                 operations++
                 list.add(operation)
             }
@@ -86,9 +90,9 @@ class StatementsTest {
         assertEquals(12, operations)
 
         val error = assertThrows<AssertionError> {
-            system { mutableListOf<Int>() }
-                .forRandomSequences(of = { it.size }, seed = 8, maxShrinks = 0)
-                .holds { list, operation -> list.add(operation) && operation < 2 }
+            checkThat(system { mutableListOf<Int>() })
+                .underRandomOperations(seed = 8, maxShrinks = 0) { it.size }
+                .satisfies { list, operation -> list.add(operation) && operation < 2 }
         }
         assertTrue(error.message!!.contains("seed=8, iteration=1, step=3, operations=[0, 1, 2]"))
     }

@@ -13,7 +13,9 @@ internal fun <T> verifyForAll(domain: Iterable<T>, property: (T) -> Boolean) {
 
 internal fun <A, B> verifyForAll(first: Iterable<A>, second: Iterable<B>, property: (A, B) -> Boolean) {
     val secondValues = second.toList()
-    verifyForAll(first.flatMap { a -> secondValues.map { b -> a to b } }) { (a, b) -> property(a, b) }
+    // A sequence, so that the pairs are made as they are checked
+    val pairs = first.asSequence().flatMap { a -> secondValues.asSequence().map { b -> a to b } }
+    verifyForAll(pairs.asIterable()) { (a, b) -> property(a, b) }
 }
 
 internal fun <S> verifyInvariant(initial: S, successors: (S) -> Iterable<S>, invariant: (S) -> Boolean) {
