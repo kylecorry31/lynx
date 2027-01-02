@@ -1,6 +1,8 @@
 # Lynx
 A lightweight Kotlin library for property-based testing and finite-state verification.
 
+This is intended for my use only at this point and is used in [Trail Sense](https://github.com/kylecorry31/Trail-Sense). I am not accepting contributions outside of supporting fixes for "help wanted" Trail Sense issues.
+
 ## Installation (Gradle)
 Add Lynx to your test dependencies through [JitPack](https://jitpack.io/#kylecorry31/lynx).
 
